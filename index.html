@@ -172,8 +172,8 @@
 
   .ahorros-block { padding: 0 20px; margin-bottom: 16px; }
   .ahorros-block .section-title { padding: 0; margin: 0 0 8px; }
-  /* Total acumulado al lado del título: SOLO en el apartado "FCI U$D" (pedido del usuario),
-     no en los demás (FCI U$D Bull, FCI Pesos, ...). Muestra solo el número, ej. "FCI U$D  603". */
+  /* Total acumulado al lado del título (con tooltip de los últimos 3 movimientos): en TODOS los
+     apartados en dólares (01/12/2026; antes solo "FCI U$D"). Solo el número, ej. "FCI U$D  603". */
   .ahorros-titulo { display: flex; align-items: baseline; gap: 10px; min-width: 0; position: relative; }
   .ahorros-total-titulo {
     font-size: 15px; font-weight: 700; color: var(--accent); white-space: nowrap;
@@ -369,14 +369,11 @@
     font-size: var(--fs-label); font-weight: 700; color: var(--text);
   }
   .monto-usd-display.active { border-color: var(--accent); color: var(--accent); }
-  /* segundo campo U$D (se suma al primero): lleva un "+" adelante para que se entienda */
-  .monto-usd-extra::before { content: '+'; color: var(--muted); margin-right: 2px; font-weight: 400; }
   /* box de cuotas: "6 cuotas" (el número se edita con el teclado, como los de U$D) */
   .monto-cuotas { flex-basis: 78px; }
   .monto-cuotas::after { content: ' cuotas'; color: var(--muted); font-size: 11px; font-weight: 400; }
   .cuotas-fila { margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; }
   .cuotas-hint { font-size: var(--fs-meta); color: var(--accent); line-height: 1.4; }
-  .usd-total-hint { font-size: var(--fs-meta); color: var(--accent); margin: 6px 2px 0; }
   .checks-row { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 12px; flex: 1; }
   .check-row-inline {
     display: flex; align-items: center; gap: 5px; flex-shrink: 0; cursor: pointer;
@@ -532,6 +529,12 @@
   }
   .desc-row .name {
     flex: 1; min-width: 0; font-size: var(--fs-label); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    cursor: pointer;
+  }
+  /* Edición del texto de una descripción frecuente (tocar el nombre) */
+  .desc-row .desc-edit-input {
+    flex: 1; min-width: 0; font-size: var(--fs-label); font-weight: 600; padding: 4px 8px;
+    background: var(--bg); color: var(--text); border: 1px solid var(--accent); border-radius: var(--radius-sm);
   }
   .empty-cat { color: var(--muted); font-size: 13px; padding: 6px 0; grid-column: 1 / -1; }
 
@@ -769,7 +772,6 @@
           <input type="text" id="movDescripcion" placeholder="Descripción">
           <button type="button" id="movMontoUsd" class="monto-usd-display hidden">0</button>
           <!-- Segundo campo U$D: se SUMA al primero (ej. 600 + 3 = 603) y se guarda el total -->
-          <button type="button" id="movMontoUsd2" class="monto-usd-display monto-usd-extra hidden" title="Otro valor en U$D que se suma al anterior">0</button>
           <!-- Cantidad de cuotas: solo con categoría TARJETAS y una descripción "… Cuotas" -->
           <button type="button" id="movCuotas" class="monto-usd-display monto-cuotas hidden" title="Cantidad de cuotas">0</button>
           <div class="checks-row">
@@ -783,7 +785,6 @@
             </label>
           </div>
         </div>
-        <div class="usd-total-hint hidden" id="usdTotalHint"></div>
         <div class="cuotas-fila hidden" id="cuotasFila">
           <div class="cuotas-hint" id="cuotasHint"></div>
         </div>
@@ -1047,15 +1048,12 @@ let montoUsdStr = '0'; // monto en U$D (AHORROS), se tipea con el mismo teclado
 // Permite corregir un dígito del medio sin borrar el resto (tocando el dígito o con ←/→).
 let montoCur = 1;
 let montoUsdCur = 1;
-// Segundo monto en U$D: se suma al primero al guardar (monto_usd = primero + segundo).
-let montoUsd2Str = '0';
-let montoUsd2Cur = 1;
 // Cuotas de tarjeta (categoría TARJETAS + descripción "… Cuotas"): cantidad de cuotas del gasto.
 let montoCuotasStr = '0';
 let montoCuotasCur = 1;
 let editingMovHadCuotas = false;   // el movimiento en edición ya tenía cuotas guardadas
 let editingMovOrig = null;         // el movimiento en edición tal como vino de la base (para conservar cuota_inicio)
-let activeAmountTarget = 'main'; // 'main' (pesos) | 'usd' | 'usd2' | 'cuotas' — a cuál escribe el teclado
+let activeAmountTarget = 'main'; // 'main' (pesos) | 'usd' | 'cuotas' — a cuál escribe el teclado
 let currentMovs = []; // últimos movimientos cargados (para abrir edición sin re-consultar)
 let editingMovId = null; // id del movimiento en edición (null = alta nueva)
 let selectedCategoriaId = null; // categoría elegida para el movimiento que se está cargando/editando (Paso 2)
@@ -1328,20 +1326,11 @@ function updateMontoUsdVisibility() {
   const show = isAhorroUsd();
   const wasHidden = btn.classList.contains('hidden');
   btn.classList.toggle('hidden', !show);
-  // El segundo box (que se suma al primero) es SOLO para el apartado "FCI U$D" (pedido del
-  // usuario); en "FCI U$D Bull" y otros ahorros en dólares queda un solo box.
-  const show2 = show && apartadoDe(document.getElementById('movDescripcion').value).label.trim().toLowerCase() === 'fci u$d';
-  document.getElementById('movMontoUsd2').classList.toggle('hidden', !show2);
   document.getElementById('movDescripcion').classList.toggle('with-usd-field', show);
-  if (!show2) {
-    montoUsd2Str = '0';
-    montoUsd2Cur = 1;
-    if (activeAmountTarget === 'usd2') activeAmountTarget = 'usd';
-  }
   if (!show) {
     montoUsdStr = '0';
     montoUsdCur = 1;
-    if (activeAmountTarget === 'usd' || activeAmountTarget === 'usd2') activeAmountTarget = 'main';
+    if (activeAmountTarget === 'usd') activeAmountTarget = 'main';
   } else if (wasHidden) {
     activeAmountTarget = 'usd'; // recién aparece: el teclado salta directo a cargar los U$D
   }
@@ -1536,12 +1525,6 @@ document.getElementById('movCuotas').addEventListener('click', (e) => {
   activeAmountTarget = 'cuotas';
   reemplazarCuotas = true; // el primer número que se tipee reemplaza las cuotas (no hay que borrar antes)
   montoCuotasCur = cursorDesdeToque(document.getElementById('movCuotas'), e.clientX, montoCuotasStr);
-  keypadField.classList.remove('hidden');
-  renderAmountDisplay();
-});
-document.getElementById('movMontoUsd2').addEventListener('click', (e) => {
-  activeAmountTarget = 'usd2';
-  montoUsd2Cur = cursorDesdeToque(document.getElementById('movMontoUsd2'), e.clientX, montoUsd2Str);
   keypadField.classList.remove('hidden');
   renderAmountDisplay();
 });
@@ -2277,17 +2260,6 @@ function renderAmountDisplay() {
   usdBtn.innerHTML = montoHtml(montoUsdStr, montoUsdCur);
   usdBtn.classList.toggle('active', activeAmountTarget === 'usd');
 
-  const usd2Btn = document.getElementById('movMontoUsd2');
-  usd2Btn.innerHTML = montoHtml(montoUsd2Str, montoUsd2Cur);
-  usd2Btn.classList.toggle('active', activeAmountTarget === 'usd2');
-  // Cuando hay un segundo valor, se muestra la suma que se va a guardar.
-  const hint = document.getElementById('usdTotalHint');
-  const usd1 = parseFloat(montoUsdStr.replace(',', '.')) || 0;
-  const usd2 = parseFloat(montoUsd2Str.replace(',', '.')) || 0;
-  const verHint = !usd2Btn.classList.contains('hidden') && usd2 > 0;
-  hint.classList.toggle('hidden', !verHint);
-  if (verHint) hint.textContent = `Total U$D ${(usd1 + usd2).toLocaleString('es-AR', { maximumFractionDigits: 2 })} (${usd1.toLocaleString('es-AR')} + ${usd2.toLocaleString('es-AR')})`;
-
   const cuotasBtn = document.getElementById('movCuotas');
   cuotasBtn.innerHTML = montoHtml(montoCuotasStr, montoCuotasCur);
   cuotasBtn.classList.toggle('active', activeAmountTarget === 'cuotas');
@@ -2302,11 +2274,9 @@ function openModal(tipo) {
   document.getElementById('cancelMov').textContent = 'Cancelar';
   montoStr = '0';
   montoUsdStr = '0';
-  montoUsd2Str = '0';
   montoCuotasStr = '0';
   montoCur = 1;
   montoUsdCur = 1;
-  montoUsd2Cur = 1;
   montoCuotasCur = 1;
   editingMovHadCuotas = false;
   editingMovOrig = null;
@@ -2336,8 +2306,6 @@ function openEditMovModal(mov) {
   document.getElementById('cancelMov').textContent = 'Cancelar'; // antes decía "Atrás" desde Categorías/Ahorros, pero hacía lo mismo que Cancelar
   montoStr = String(mov.monto).replace('.', ',');
   montoUsdStr = mov.monto_usd != null ? String(mov.monto_usd).replace('.', ',') : '0';
-  montoUsd2Str = '0';               // el segundo valor U$D arranca en 0: lo guardado es el total
-  montoUsd2Cur = 1;
   montoCuotasStr = mov.cuotas > 1 ? String(mov.cuotas) : '0';   // 0 = sin cuotas (pago completo)
   montoCuotasCur = montoCuotasStr.length;
   editingMovHadCuotas = mov.cuotas != null;
@@ -2375,10 +2343,9 @@ function openEditMovModal(mov) {
 function pressKey(key) {
   if (montoSoloLectura()) return; // importe automático: no se edita
   const isUsd = activeAmountTarget === 'usd';
-  const isUsd2 = activeAmountTarget === 'usd2';
   const isCuotas = activeAmountTarget === 'cuotas';
-  let str = isUsd ? montoUsdStr : isUsd2 ? montoUsd2Str : isCuotas ? montoCuotasStr : montoStr;
-  let cur = Math.max(0, Math.min(isUsd ? montoUsdCur : isUsd2 ? montoUsd2Cur : isCuotas ? montoCuotasCur : montoCur, str.length));
+  let str = isUsd ? montoUsdStr : isCuotas ? montoCuotasStr : montoStr;
+  let cur = Math.max(0, Math.min(isUsd ? montoUsdCur : isCuotas ? montoCuotasCur : montoCur, str.length));
   const strAntes = str, curAntes = cur;
   if (isCuotas && key === ',') return; // las cuotas son un número entero
   if (isCuotas && reemplazarCuotas && /^[0-9]$/.test(key)) { str = '0'; cur = 1; }
@@ -2410,7 +2377,6 @@ function pressKey(key) {
   if (isCuotas && str.length > 2) { str = strAntes; cur = curAntes; } // hasta 99 cuotas
 
   if (isUsd) { montoUsdStr = str; montoUsdCur = cur; }
-  else if (isUsd2) { montoUsd2Str = str; montoUsd2Cur = cur; }
   else if (isCuotas) { montoCuotasStr = str; montoCuotasCur = cur; }
   else { montoStr = str; montoCur = cur; }
   renderAmountDisplay();
@@ -2425,14 +2391,13 @@ document.getElementById('keypad').addEventListener('click', (e) => {
 // Permite cargar el monto con el teclado físico (útil en desktop) cuando el
 // modal de carga está abierto en la Pantalla 1 y el foco no está en un campo
 // de texto (Descripción, fecha, etc.) — si no, los dígitos van a ese campo.
-// Tab / Shift+Tab en el modal: recorre Monto → Descripción → Cuotas → U$D → U$D 2 (solo los visibles).
+// Tab / Shift+Tab en el modal: recorre Monto → Descripción → Cuotas → U$D (solo los visibles).
 let reemplazarCuotas = false;
 function camposTabModal() {
   const vis = id => !document.getElementById(id).classList.contains('hidden');
   const c = ['main', 'desc'];
   if (vis('movCuotas')) c.push('cuotas');
   if (vis('movMontoUsd')) c.push('usd');
-  if (vis('movMontoUsd2')) c.push('usd2');
   return c;
 }
 function irACampoModal(t) {
@@ -2446,7 +2411,6 @@ function irACampoModal(t) {
   activeAmountTarget = t;
   if (t === 'main') montoCur = montoStr.length;
   else if (t === 'usd') montoUsdCur = montoUsdStr.length;
-  else if (t === 'usd2') montoUsd2Cur = montoUsd2Str.length;
   else if (t === 'cuotas') { montoCuotasCur = montoCuotasStr.length; reemplazarCuotas = true; }
   keypadField.classList.remove('hidden');
   renderAmountDisplay();
@@ -2613,10 +2577,7 @@ async function guardarMovimiento(categoria_id) {
 
   let monto_usd = null;
   if (isAhorroUsd()) {
-    // Lo que se guarda es la SUMA de los dos campos U$D (el segundo suele quedar en 0).
-    const usd1 = parseFloat(montoUsdStr.replace(',', '.')) || 0;
-    const usd2 = parseFloat(montoUsd2Str.replace(',', '.')) || 0;
-    monto_usd = Math.round((usd1 + usd2) * 100) / 100;
+    monto_usd = Math.round((parseFloat(montoUsdStr.replace(',', '.')) || 0) * 100) / 100;
     if (!monto_usd || monto_usd <= 0) { movError.textContent = 'Ingresá el monto en U$D'; return; }
   }
 
@@ -2930,11 +2891,71 @@ deleteCatBtn.addEventListener('click', async () => {
 const descManageModal = document.getElementById('descManageModal');
 const descManageError = document.getElementById('descManageError');
 const newDescTexto = document.getElementById('newDescTexto');
+let editingDescId = null; // descripción frecuente que se está renombrando (null = ninguna)
+
+// Renombrar una descripción frecuente: cambia el texto y TAMBIÉN el comienzo de la descripción
+// de todos los movimientos que la usan (en su categoría y en las bandejas M_PAGO / Por Cobrar,
+// donde esperan los pendientes del presupuesto). Un movimiento "usa" la descripción si empieza con
+// ese texto y no hay otra frecuente de la categoría más larga que también coincida (ej. renombrar
+// "FCI U$D" no toca "FCI U$D Bull ..."). Lo que va después (" // nota", " - cocina") se conserva.
+async function renombrarDescripcion(id, nuevoTexto) {
+  const d = descripcionesFrecuentes.find(x => x.id === id);
+  if (!d) return false;
+  const viejo = d.texto;
+  const nuevo = nuevoTexto.trim();
+  if (!nuevo) { descManageError.textContent = 'Poné un texto para la descripción'; return false; }
+  if (nuevo === viejo) { editingDescId = null; renderDescManageList(); return true; }
+  const dup = descripcionesFrecuentes.some(x => x.categoria_id === d.categoria_id && x.id !== id
+    && x.texto.toLowerCase() === nuevo.toLowerCase());
+  if (dup) { descManageError.textContent = 'Ya existe una descripción precargada con ese texto'; return false; }
+
+  // Movimientos afectados (paginado: Supabase corta en 1000 filas por consulta)
+  const catIds = [d.categoria_id, ...categorias.filter(c => esBandejaPresupuesto(c.nombre)).map(c => c.id)];
+  const frecuentesCat = descripcionesFrecuentes.filter(x => x.categoria_id === d.categoria_id)
+    .sort((a, b) => b.texto.length - a.texto.length);
+  const patron = `${viejo.replace(/[\\%_]/g, '\\$&')}%`;
+  let movs = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('movimientos').select('id, descripcion')
+      .in('categoria_id', catIds).ilike('descripcion', patron).range(from, from + 999);
+    if (error) { descManageError.textContent = error.message; return false; }
+    movs = movs.concat(data || []);
+    if (!data || data.length < 1000) break;
+  }
+  movs = movs.filter(m => {
+    const desc = (m.descripcion || '').toLowerCase();
+    const match = frecuentesCat.find(x => desc.startsWith(x.texto.toLowerCase()));
+    return match && match.id === id;
+  });
+
+  const aviso = movs.length
+    ? `¿Cambiar "${viejo}" por "${nuevo}"? También se renombran ${movs.length} movimiento${movs.length === 1 ? '' : 's'} que la usan.`
+    : `¿Cambiar "${viejo}" por "${nuevo}"? No hay movimientos que la usen.`;
+  if (!(await confirmar(aviso, 'Cambiar'))) return false;
+
+  const { error: errDesc } = await sb.from('descripciones_frecuentes').update({ texto: nuevo }).eq('id', id);
+  if (errDesc) { descManageError.textContent = errDesc.message; return false; }
+  d.texto = nuevo;
+
+  let fallas = 0;
+  for (let i = 0; i < movs.length; i += 20) {
+    const tanda = movs.slice(i, i + 20);
+    const res = await Promise.all(tanda.map(m => sb.from('movimientos')
+      .update({ descripcion: nuevo + m.descripcion.slice(viejo.length) }).eq('id', m.id)));
+    fallas += res.filter(r => r.error).length;
+  }
+  if (fallas) descManageError.textContent = `No se pudieron renombrar ${fallas} movimiento${fallas === 1 ? '' : 's'}. Revisá la conexión y volvé a intentarlo.`;
+  editingDescId = null;
+  renderDescManageList();
+  refreshCurrentView();
+  return true;
+}
 
 function openDescManage(cat) {
   descManageCategoriaId = cat.id;
   descManageError.textContent = '';
   newDescTexto.value = '';
+  editingDescId = null;
   document.getElementById('descManageTitle').textContent = `Descripciones — ${cat.nombre}`;
   renderDescManageList();
   descManageModal.classList.remove('hidden');
@@ -2954,9 +2975,14 @@ function renderDescManageList() {
   const list = descripcionesFrecuentes.filter(d => d.categoria_id === descManageCategoriaId)
     .sort((a, b) => (a.orden ?? 0) - (b.orden ?? 0));
   const el = document.getElementById('descList');
-  el.innerHTML = list.length ? list.map((d, i) => `
+  el.innerHTML = list.length ? list.map((d, i) => d.id === editingDescId ? `
     <div class="desc-row">
-      <div class="name">${esc(d.texto)}</div>
+      <input type="text" class="desc-edit-input" data-id="${d.id}" value="${esc(d.texto)}" maxlength="80">
+      <button type="button" class="icon-btn desc-edit-save" data-id="${d.id}" title="Guardar"><i data-lucide="check"></i></button>
+      <button type="button" class="icon-btn desc-edit-cancel" title="Cancelar"><i data-lucide="x"></i></button>
+    </div>` : `
+    <div class="desc-row">
+      <div class="name" data-id="${d.id}" title="Tocá para editar">${esc(d.texto)}</div>
       <button type="button" class="reorder-btn" data-id="${d.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>▲</button>
       <button type="button" class="reorder-btn" data-id="${d.id}" data-dir="1" ${i === list.length - 1 ? 'disabled' : ''}>▼</button>
       <button type="button" class="desc-delete btn-icon-danger sm" data-id="${d.id}"><i data-lucide="trash-2"></i></button>
@@ -2984,7 +3010,38 @@ document.getElementById('addDescBtn').addEventListener('click', async () => {
   renderDescManageList();
 });
 
+// En la casilla de edición: Enter guarda, Esc cancela (sin cerrar la ventana).
+document.getElementById('descList').addEventListener('keydown', (e) => {
+  if (!e.target.classList.contains('desc-edit-input')) return;
+  if (e.key === 'Enter') { e.preventDefault(); document.querySelector('#descList .desc-edit-save')?.click(); }
+  else if (e.key === 'Escape') { e.stopPropagation(); document.querySelector('#descList .desc-edit-cancel')?.click(); }
+});
+
 document.getElementById('descList').addEventListener('click', async (e) => {
+  const nameEl = e.target.closest('.desc-row .name');
+  if (nameEl) {
+    descManageError.textContent = '';
+    editingDescId = nameEl.dataset.id;
+    renderDescManageList();
+    const inp = document.querySelector('#descList .desc-edit-input');
+    if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    return;
+  }
+  const saveBtn = e.target.closest('.desc-edit-save');
+  if (saveBtn) {
+    if (saveBtn.disabled) return;
+    saveBtn.disabled = true;
+    const inp = document.querySelector('#descList .desc-edit-input');
+    try { await renombrarDescripcion(saveBtn.dataset.id, inp ? inp.value : ''); }
+    finally { saveBtn.disabled = false; }
+    return;
+  }
+  if (e.target.closest('.desc-edit-cancel')) {
+    editingDescId = null;
+    descManageError.textContent = '';
+    renderDescManageList();
+    return;
+  }
   const delBtn = e.target.closest('.desc-delete');
   if (delBtn) {
     if (!(await confirmar('¿Eliminar esta descripción precargada?'))) return;
@@ -3629,7 +3686,7 @@ async function loadAhorros() {
         <div class="section-title-row" style="padding:0 0 8px;">
           <div class="ahorros-titulo">
             <div class="section-title" style="padding:0; margin:0;">${esc(t.label)}</div>
-            ${t.label.trim().toLowerCase() === 'fci u$d' ? `
+            ${t.moneda === 'usd' ? `
               <button type="button" class="ahorros-total-titulo" title="Ver los últimos 3 movimientos">${soloValor(total)}</button>
               <div class="ahorros-tip hidden">${ultimosMovsHtml(t.movs)}</div>` : ''}
           </div>
