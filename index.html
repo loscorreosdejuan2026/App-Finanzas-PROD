@@ -362,7 +362,9 @@
   .desc-input-row input[type="text"] { flex: 0 0 50%; min-width: 0; }
   .desc-input-row input#movDescripcion.with-usd-field { flex-basis: 25%; }
   .desc-input-row input#movDescripcion.with-cuotas { flex: 1 1 auto; }
-  .desc-input-row .monto-cuotas { margin-left: auto; }
+  /* compra con tarjeta: descripción · cuotas · categoría en un solo renglón, todos del mismo alto */
+  .desc-input-row .monto-cuotas { height: 48px; border-radius: var(--radius-md); }
+  .desc-input-row .monto-cuotas:not(.hidden) ~ .checks-row { display: none; }
   .monto-usd-display {
     flex: 0 0 60px; min-width: 0; text-align: center; padding: 10px 4px;
     background: var(--card-2); border: 1px solid var(--border); border-radius: var(--radius-sm);
@@ -370,10 +372,16 @@
   }
   .monto-usd-display.active { border-color: var(--accent); color: var(--accent); }
   /* box de cuotas: "6 cuotas" (el número se edita con el teclado, como los de U$D) */
-  .monto-cuotas { flex-basis: 78px; }
+  .monto-cuotas { flex-basis: 70px; }
   .monto-cuotas::after { content: ' cuotas'; color: var(--muted); font-size: 11px; font-weight: 400; }
-  .cuotas-fila { margin: 8px 0 0; display: flex; flex-direction: column; gap: 6px; }
+  .cuotas-fila { margin: 0; display: flex; flex-direction: column; gap: 6px; }
   .cuotas-hint { font-size: var(--fs-meta); color: var(--accent); line-height: 1.4; }
+  /* "Pago <tarjeta>" (importe automático): título y aviso en amarillo, sin "Frecuente" ni teclado */
+  .titulo-modal { min-width: 0; flex: 1; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; } /* el aviso va al lado; si no entra (celu), baja */
+  .aviso-pago { display: none; }
+  #movModal.pago-auto #modalTitle { color: var(--yellow); font-size: 15px; margin: 0; }
+  #movModal.pago-auto .aviso-pago { display: block; flex-basis: 100%; margin-top: 2px; color: var(--yellow); font-size: var(--fs-meta); font-weight: 600; }
+  #movModal.pago-auto label[for="saveAsFreqDesc"], #movModal.pago-auto #keypadField { display: none; }
   .checks-row { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 6px 12px; flex: 1; }
   .check-row-inline {
     display: flex; align-items: center; gap: 5px; flex-shrink: 0; cursor: pointer;
@@ -450,6 +458,18 @@
     padding: 8px 14px; border-radius: var(--radius-lg); background: var(--card-2); border: 2px solid transparent;
     color: var(--text); font-size: 13px; font-weight: 600;
   }
+
+  /* Categoría real de una compra con tarjeta ("¿en qué gastaste?"), a la derecha de las cuotas */
+  .cat-gasto-btn {
+    flex: 0 0 34%; min-width: 0; display: flex; align-items: center; justify-content: center; gap: 6px;
+    padding: 4px 8px; height: 48px; border-radius: var(--radius-md); background: transparent;
+    border: 2px dashed var(--yellow); color: var(--yellow); font-size: 13px; font-weight: 600;
+  }
+  .cat-gasto-btn.elegida { border: 1px solid var(--border); background: var(--card-2); color: var(--text); }
+  .cat-gasto-btn .icon-badge { width: 24px; height: 24px; flex-shrink: 0; }
+  .cat-gasto-btn .icon-badge svg { width: 14px; height: 14px; }
+  .cat-gasto-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; }
+  .nota-gasto { text-transform: none; font-weight: 600; } /* "MOTO // Rueda KTM" */
 
   .header-actions { display: flex; align-items: center; gap: 14px; }
   /* Exportar: solo tiene sentido en desktop (pegar en Excel) — el celu nunca cumple este ancho */
@@ -751,7 +771,14 @@
 <div class="modal-overlay hidden" id="movModal">
   <div class="modal">
     <div class="modal-header-row">
-      <h2 id="modalTitle">Nuevo ingreso</h2>
+      <div class="titulo-modal">
+        <h2 id="modalTitle">Nuevo ingreso</h2>
+        <div class="aviso-pago">SALDO Y FECHA NO EDITABLE</div>
+        <!-- compra con tarjeta: en qué mes se paga -->
+        <div class="cuotas-fila hidden" id="cuotasFila">
+          <div class="cuotas-hint" id="cuotasHint"></div>
+        </div>
+      </div>
       <div class="fecha-pill-wrap">
         <span id="fechaPillText">hoy</span>
         <input type="date" id="movFecha">
@@ -774,6 +801,8 @@
           <!-- Segundo campo U$D: se SUMA al primero (ej. 600 + 3 = 603) y se guarda el total -->
           <!-- Cantidad de cuotas: solo con categoría TARJETAS y una descripción "… Cuotas" -->
           <button type="button" id="movCuotas" class="monto-usd-display monto-cuotas hidden" title="Cantidad de cuotas">0</button>
+          <!-- Categoría real de la compra con tarjeta (en qué se gastó) -->
+          <button type="button" class="cat-gasto-btn hidden" id="catGastoBtn"></button>
           <div class="checks-row">
             <label class="check-row-inline hidden" id="retiroAhorroRow" for="esRetiroAhorro">
               <input type="checkbox" id="esRetiroAhorro">
@@ -784,9 +813,6 @@
               <span>Frecuente</span>
             </label>
           </div>
-        </div>
-        <div class="cuotas-fila hidden" id="cuotasFila">
-          <div class="cuotas-hint" id="cuotasHint"></div>
         </div>
         <div class="desc-suggest-row" id="descSuggestRow"></div>
       </div>
@@ -820,7 +846,7 @@
     <!-- Pantalla 2: elegir categoría -->
     <div id="stepCategoria" class="hidden">
       <div class="field" style="margin-bottom: 0;">
-        <label>Categoría</label>
+        <label id="catStepLabel">Categoría</label>
         <div class="cat-grid" id="catGrid"></div>
         <div class="new-cat-form" id="newCatForm">
           <input type="text" id="newCatNombre" placeholder="Nombre de la categoría">
@@ -1162,7 +1188,7 @@ function renderPeriodLabel() {
 async function refreshBalance() {
   const { start, end } = getPeriodRange();
   const { data, error } = await sb.from('movimientos')
-    .select('monto, descripcion, es_retiro, es_retiro_extra, cuotas, tarjeta_id, cuota_inicio, categorias(nombre, tipo)') // descripcion: sin ella no se reconoce el override "Pago <tarjeta>" y se sumaba 2 veces
+    .select('*, categorias(nombre, tipo)') // todo: sin descripcion no se reconoce el override "Pago <tarjeta>" (sumaba 2 veces) y sin categoria_gasto_id no cuentan las compras con tarjeta
     .gte('fecha', start).lte('fecha', end);
   if (error) { console.error(error); return; }
   // mismo criterio que Movimientos: la compra en 2+ cuotas no suma (renderBalance la salta), sí sus cuotas
@@ -1297,9 +1323,11 @@ async function ensureCategoryColors() {
 
 function renderCategoriaOptions() {
   const grid = document.getElementById('catGrid');
-  const filtered = categorias.filter(c => c.tipo === currentTipo);
+  document.getElementById('catStepLabel').textContent = eligiendoGasto ? '¿En qué gastaste?' : 'Categoría';
+  const elegida = eligiendoGasto ? selectedGastoId : selectedCategoriaId;
+  const filtered = categorias.filter(c => c.tipo === currentTipo && (!eligiendoGasto || sirveComoGasto(c)));
   const tiles = filtered.map(c => `
-    <button type="button" class="cat-tile ${c.id === selectedCategoriaId ? 'selected' : ''}" data-id="${c.id}">
+    <button type="button" class="cat-tile ${c.id === elegida ? 'selected' : ''}" data-id="${c.id}">
       <div class="badge icon-badge lg" style="background:${colorOf(c)}">${iconSvg(c.icono || 'tag')}</div>
       <div class="name">${esc(c.nombre)}</div>
     </button>`).join('');
@@ -1386,6 +1414,38 @@ function tarjetasPorDescripcion(desc) {
 // "Mis tarjetas" que coincide con ella. Si coinciden varias, hay que usar el nombre completo.
 // Categoría donde se cargan las compras con tarjeta (acepta singular o plural)
 const esNombreCompras = (n) => /^compras tarjetas?$/i.test((n || '').trim());
+
+// ---------- Categoría real de una compra con tarjeta ----------
+// COMPRAS TARJETA dice CON QUÉ se pagó; categoria_gasto_id dice EN QUÉ se gastó (ej. REGALOS). Se carga una sola vez
+// desde el "−" y la app la cuenta doble, como se hacía a mano en Monefy: INGRESO en COMPRAS TARJETA + GASTO en su
+// categoría real. El Saldo no cambia por la compra: lo baja "Pago <tarjeta>" cada mes. El ingreso es virtual (en la
+// base hay UN movimiento). Sin FK a propósito: ver agregar_categoria_gasto_a_movimientos.sql.
+let selectedGastoId = null;   // la elegida en el modal
+let eligiendoGasto = false;   // la grilla de categorías está abierta para elegir esta y no la principal
+const sirveComoGasto = (c) => c.tipo === 'egreso' && !esNombreCompras(c.nombre) && !/^(tarjetas|m_pago)$/i.test(c.nombre.trim());
+const catGastoDe = (m) => (m.categoria_gasto_id && categorias.find(c => c.id === m.categoria_gasto_id)) || null;
+// "MASTER MP // Rueda KTM" → la nota va al lado de la categoría real y abajo queda la tarjeta
+const partesCompra = (m) => {
+  const [tarjeta, ...resto] = (m.descripcion || '').split('//');
+  return { tarjeta: tarjeta.trim(), nota: resto.join('//').trim() };
+};
+// El ingreso virtual de una compra (mismo id: tocarlo abre la compra)
+const ingresoDeCompra = (m) => ({ ...m, _ingresoCompra: true, categorias: { ...m.categorias, tipo: 'ingreso' } });
+const notaGastoHtml = (m) => { const n = partesCompra(m).nota; return n ? ` <span class="nota-gasto">// ${esc(n)}</span>` : ''; };
+function renderCatGastoBtn() {
+  const btn = document.getElementById('catGastoBtn');
+  if (!btn) return;
+  // aparece cuando ya se eligió la tarjeta; la deuda previa ("compras anteriores") no lleva categoría
+  const t = tarjetaDelMovimiento();
+  const anterior = /compras anteriores/i.test(document.getElementById('movDescripcion').value);
+  btn.classList.toggle('hidden', !t || anterior);
+  const cat = categorias.find(c => c.id === selectedGastoId);
+  btn.classList.toggle('elegida', !!cat);
+  btn.innerHTML = cat
+    ? `<div class="icon-badge sm" style="background:${colorOf(cat)}">${iconSvg(cat.icono || 'tag')}</div><span>${esc(cat.nombre)}</span>`
+    : '<span>+ Categoría</span>';
+  if (window.lucide) lucide.createIcons();
+}
 function tarjetaDelMovimiento() {
   const cat = categorias.find(c => c.id === selectedCategoriaId);
   if (!cat || !esNombreCompras(cat.nombre) || cat.tipo !== 'egreso') return null;
@@ -1403,8 +1463,8 @@ function updateCuotasVisibility() {
   // varias tarjetas solo se muestra el aviso.
   const show = coinciden === 1;
   document.getElementById('movCuotas').classList.toggle('hidden', !show);
-  // la leyenda solo aparece si hay ambigüedad (varias tarjetas); con una sola no se muestra nada
-  document.getElementById('cuotasFila').classList.toggle('hidden', coinciden < 2);
+  // con una tarjeta: en qué mes se paga la compra; con varias que coinciden: el aviso de ambigüedad
+  document.getElementById('cuotasFila').classList.toggle('hidden', coinciden < 1);
   document.getElementById('movDescripcion').classList.toggle('with-usd-field', isAhorroUsd());
   document.getElementById('movDescripcion').classList.toggle('with-cuotas', show);
   // "Frecuente" no tiene sentido con una tarjeta (la descripción ya es el nombre de la tarjeta)
@@ -1415,6 +1475,7 @@ function updateCuotasVisibility() {
     montoCuotasCur = 1;
     if (activeAmountTarget === 'cuotas') activeAmountTarget = 'main';
   }
+  renderCatGastoBtn();
 }
 
 function actualizarHintCuotas() {
@@ -1431,17 +1492,20 @@ function actualizarHintCuotas() {
   }
   const dia = diaDeCierre(t);
   if (!dia) { hint.textContent = `Cargá la fecha de cierre de ${t.nombre} en el apartado de tarjetas.`; return; }
-  if (!total) { hint.textContent = `${t.nombre} · cierra el día ${dia}. Cargá el importe total.`; return; }
   const fecha = movFechaInput.value || hoyLocalISO();
-  if (n < 2) {
-    // sin cuotas: pago completo en el siguiente resumen
-    const p = calcularCuotas(fecha, total, 1, dia)[0];
-    hint.textContent = `${t.nombre} · cierra el día ${dia} · sin cuotas: ${fmt(p.monto)} completos en el resumen de ${MESES_LARGO[p.m]} ${p.y}`;
-    return;
-  }
-  const cuotas = calcularCuotas(fecha, total, n, dia);
-  const p = cuotas[0], u = cuotas[cuotas.length - 1];
-  hint.textContent = `${t.nombre} · cierra el día ${dia} · ${n} cuotas de ${fmt(p.monto)} · la 1.ª entra en el resumen de ${MESES_LARGO[p.m]} ${p.y} y la última en ${MESES_LARGO[u.m]} ${u.y}`;
+  const cant = Math.max(1, n);
+  // Mismo mes que va a guardar guardarMovimiento(): si no cambian la fecha ni la tarjeta se conserva el que ya tenía
+  const o = editingMovOrig;
+  let y, mes;
+  if (o && o.cuota_inicio && o.fecha === fecha && o.tarjeta_id === t.id) [y, mes] = [Number(o.cuota_inicio.slice(0, 4)), Number(o.cuota_inicio.slice(5, 7)) - 1];
+  else if (/compras anteriores/i.test(document.getElementById('movDescripcion').value) && n < 2) [y, mes] = [Number(fecha.slice(0, 4)), Number(fecha.slice(5, 7)) - 1];
+  else { const c1 = calcularCuotas(fecha, total, cant, dia)[0]; [y, mes] = [c1.y, c1.m]; }
+  const anioDe = (k) => y + Math.floor((mes + k) / 12);
+  const anioCompra = Number(fecha.slice(0, 4));
+  const u = cant - 1; // en cuotas los meses van abreviados ("de ene a may 2027") para que entre al lado del título
+  // el año solo si no es el de la compra, y una sola vez si es el mismo en las dos puntas
+  const nombreMes = (k, conAnio = true) => MESES_LARGO[(mes + k) % 12].toLowerCase().slice(0, u ? 3 : undefined) + (conAnio && anioDe(k) !== anioCompra ? ' ' + anioDe(k) : '');
+  hint.textContent = !u ? `Se paga en ${nombreMes(0)}` : `Se paga de ${nombreMes(0, anioDe(0) !== anioDe(u))} a ${nombreMes(u)}`;
 }
 
 function updateCatSelectDisplay() {
@@ -1465,18 +1529,26 @@ function updateCatSelectDisplay() {
 }
 
 function selectCategoriaAndAdvance(id) {
-  selectedCategoriaId = id;
-  renderDescSuggestions();
-  updateCatSelectDisplay();
+  if (eligiendoGasto) {
+    selectedGastoId = id;
+    movError.textContent = '';
+    renderCatGastoBtn();
+  } else {
+    selectedCategoriaId = id;
+    renderDescSuggestions();
+    updateCatSelectDisplay();
+  }
   document.getElementById('stepCategoria').classList.add('hidden');
   document.getElementById('stepMonto').classList.remove('hidden');
 }
 
-document.getElementById('openCatStep').addEventListener('click', () => {
+function abrirPasoCategoria(paraGasto) {
+  eligiendoGasto = paraGasto;
   renderCategoriaOptions();
   document.getElementById('stepMonto').classList.add('hidden');
   document.getElementById('stepCategoria').classList.remove('hidden');
-});
+}
+document.getElementById('openCatStep').addEventListener('click', () => abrirPasoCategoria(false));
 
 document.getElementById('catGrid').addEventListener('click', (e) => {
   if (e.target.closest('#toggleNewCat')) {
@@ -1499,8 +1571,10 @@ function renderDescSuggestions() {
     : descripcionesFrecuentes.filter(d => d.categoria_id === selectedCategoriaId).map(d => d.texto);
   row.innerHTML = textos.map(t => `
     <button type="button" class="desc-suggest-chip" data-texto="${esc(t)}">${esc(t)}</button>`).join('');
+  renderCatGastoBtn();
 }
 
+document.getElementById('catGastoBtn').addEventListener('click', () => abrirPasoCategoria(true));
 document.getElementById('descSuggestRow').addEventListener('click', (e) => {
   const chip = e.target.closest('.desc-suggest-chip');
   if (!chip) return;
@@ -1613,6 +1687,7 @@ function cuotasDelPeriodo(origs, start, end) {
     return Object.assign({}, g.base, {
       id: 'cuotas-' + k, fecha: g.fecha, monto: Math.round(g.monto * 100) / 100, cuotas: null, cuota_inicio: null,
       categoria_id: cat ? cat.id : g.base.categoria_id, categorias: cat, es_retiro: false, es_retiro_extra: false,
+      categoria_gasto_id: null,
       descripcion: 'Pago ' + g.nombre, _agrupada: true, _detalle: g.det || [], _overrideId: ov ? ov.id : null
     });
   });
@@ -1648,7 +1723,9 @@ async function loadMovimientos() {
   document.getElementById('movListTitle').textContent = 'Movimientos';
   // Un Retiro Extra es plata que sale del pozo de Ahorros, no del pozo de la
   // diaria — se ve y se edita desde la vista Ahorros, no acá.
-  renderMovimientos(currentMovs.filter(m => !m.es_retiro_extra));
+  // Cada compra con tarjeta con categoría real se lista dos veces: el ingreso (la tarjeta) y el gasto.
+  renderMovimientos(currentMovs.filter(m => !m.es_retiro_extra)
+    .flatMap(m => (esOrigenCuotas(m) && catGastoDe(m) ? [ingresoDeCompra(m), m] : [m])));
   renderBalance(currentMovs);
 }
 
@@ -1792,7 +1869,7 @@ async function exportResumenCSV() {
   const { start, end } = getPeriodRange();
   const { data, error } = await sb
     .from('movimientos')
-    .select('monto, descripcion, categoria_id, es_retiro, es_retiro_extra, cuotas, tarjeta_id, cuota_inicio, categorias(nombre, tipo)')
+    .select('*, categorias(id, nombre, tipo, icono, color)') // todo: categoria_gasto_id define las compras con tarjeta
     .gte('fecha', start).lte('fecha', end);
   if (error) { console.error(error); return; }
   // igual que la pantalla: la compra en 2+ cuotas no cuenta en su mes, sí cada cuota
@@ -1806,6 +1883,20 @@ async function exportResumenCSV() {
     groups[key] = groups[key] || { cat: m.categorias, total: 0, cantidad: 0 };
     groups[key].total += m.es_retiro ? -Number(m.monto) : Number(m.monto);
     groups[key].cantidad++;
+  }
+  // Compras con tarjeta, igual que en pantalla (loadResumen): INGRESO en COMPRAS TARJETA + GASTO en su categoría
+  // real. Las que no tienen categoría real (y las compras anteriores) no se cuentan.
+  const sumar = (key, cat, monto) => {
+    const g = groups[key] = groups[key] || { cat, total: 0, cantidad: 0 };
+    g.total += monto;
+    g.cantidad++;
+  };
+  for (const m of data) {
+    if (!esOrigenCuotas(m) || m.es_retiro_extra || !m.categorias) continue;
+    const real = catGastoDe(m);
+    if (!real) continue;
+    sumar('__compras', { ...m.categorias, tipo: 'ingreso' }, Number(m.monto));
+    sumar(real.id, real, Number(m.monto));
   }
   const filas = Object.values(groups)
     .sort((a, b) => b.total - a.total)
@@ -1913,7 +2004,13 @@ function renderBalance(movs) {
   let ingresos = 0, egresos = 0;
   for (const m of movs) {
     if (m.es_retiro_extra) continue; // no toca el Balance general, solo la vista Ahorros
-    if (esOrigenCuotas(m)) continue; // compra en cuotas / compras anteriores: solo registro; suma el movimiento mensual de la tarjeta
+    if (esOrigenCuotas(m)) {
+      // Compra con tarjeta CON categoría real: entra y sale el mismo día (la tarjeta pone la plata, el gasto va a su
+      // categoría), así que el Saldo no cambia; lo baja "Pago <tarjeta>" cada mes. Sin categoría (compras anteriores
+      // o viejas sin completar) no suma en ningún lado: sería un ingreso sin gasto que lo compense.
+      if (catGastoDe(m)) { ingresos += Number(m.monto); egresos += Number(m.monto); }
+      continue;
+    }
     const tipo = m.categorias ? m.categorias.tipo : null;
     if (tipo === 'ingreso') ingresos += Number(m.monto);
     // Un retiro de AHORROS resta del total de Gastos (libera saldo) en vez de sumar
@@ -1944,21 +2041,24 @@ document.getElementById('toggleAmounts').addEventListener('click', () => {
 function movItemHtml(m) {
   const tipo = m.categorias ? m.categorias.tipo : 'egreso';
   const retiroTag = m.es_retiro_extra ? ' (Retiro extra)' : (m.es_retiro ? ' (Retiro)' : '');
-  const catName = (m.categorias ? m.categorias.nombre : '(sin categoría)') + retiroTag;
+  const credito = esOrigenCuotas(m) && !m._agrupada; // compra en cuotas / anteriores = crédito (amarillo)
+  // Una compra con tarjeta se muestra como lo que ES (ej. MOTO) y en rojo, porque suma a Gastos; la tarjeta queda
+  // en la descripción. En amarillo solo queda lo que no suma en ningún lado (sin categoría / compras anteriores).
+  const catGasto = credito && !m._ingresoCompra ? catGastoDe(m) : null;
+  const catName = (catGasto || m.categorias || { nombre: '(sin categoría)' }).nombre + retiroTag;
   // Un retiro libera saldo (resta del Gasto), así que se muestra igual que un ingreso.
   const sign = (tipo === 'ingreso' || m.es_retiro) ? '+' : '−';
-  const credito = esOrigenCuotas(m) && !m._agrupada; // compra en cuotas / anteriores = crédito (amarillo)
-  const cls = credito ? 'cred' : (tipo === 'ingreso' || m.es_retiro) ? 'pos' : 'neg';
+  const cls = credito && !catGasto && !m._ingresoCompra ? 'cred' : (tipo === 'ingreso' || m.es_retiro) ? 'pos' : 'neg';
   const fecha = new Date(m.fecha + 'T00:00:00').toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
-  // las compras con tarjeta (crédito) llevan el mismo ícono amarillo que la card de Categorías
-  const iconBg = credito ? 'var(--yellow)' : (m.categorias ? colorOf(m.categorias) : '#5b6169');
-  const iconName = credito ? 'credit-card' : (m.categorias ? (m.categorias.icono || 'tag') : 'help-circle');
+  // las compras con tarjeta sin categoría real llevan el mismo ícono amarillo que la card de Categorías
+  const iconBg = catGasto ? colorOf(catGasto) : credito ? 'var(--yellow)' : (m.categorias ? colorOf(m.categorias) : '#5b6169');
+  const iconName = catGasto ? (catGasto.icono || 'tag') : credito ? 'credit-card' : (m.categorias ? (m.categorias.icono || 'tag') : 'help-circle');
   return `
       <button type="button" class="mov-item" data-id="${m.id}">
         <div class="mov-icon icon-badge" style="background:${iconBg}">${iconSvg(iconName)}</div>
         <div class="mid">
-          <div class="cat">${esc(catName)}</div>
-          ${m.descripcion ? `<div class="desc">${esc(m.descripcion)}${m.monto_usd != null ? ' · U$D ' + Number(m.monto_usd).toLocaleString('es-AR') : ''}${credito && m.cuotas > 1 ? ' · <span class="cred">' + m.cuotas + ' cuotas</span>' : ''}</div>` : ''}
+          <div class="cat">${esc(catName)}${catGasto ? notaGastoHtml(m) : ''}</div>
+          ${m.descripcion ? `<div class="desc">${esc(catGasto ? partesCompra(m).tarjeta : m.descripcion)}${m.monto_usd != null ? ' · U$D ' + Number(m.monto_usd).toLocaleString('es-AR') : ''}${credito && m.cuotas > 1 ? ' · <span class="cred">' + m.cuotas + ' cuotas</span>' : ''}</div>` : ''}
         </div>
         <div class="right">
           <div class="amt ${cls}">${sign} ${fmt(m.monto)}</div>
@@ -2075,7 +2175,8 @@ function textoFiltro() { return searchInputEl.value.trim().toLowerCase(); }
 function coincideFiltro(m) {
   const t = textoFiltro();
   if (!t) return true;
-  return ((m.descripcion || '') + ' ' + (m.categorias ? m.categorias.nombre : '')).toLowerCase().includes(t);
+  const gasto = catGastoDe(m);
+  return ((m.descripcion || '') + ' ' + (m.categorias ? m.categorias.nombre : '') + ' ' + (gasto ? gasto.nombre : '')).toLowerCase().includes(t);
 }
 function aplicarFiltroActual() {
   if (inTarjetasView) return renderTarjetas();
@@ -2249,6 +2350,8 @@ function mostrarTipTexto(texto, ancla, arriba) {
 function renderAmountDisplay() {
   const el = document.getElementById('amountDisplay');
   const lectura = montoSoloLectura();
+  movModal.classList.toggle('pago-auto', lectura);
+  document.getElementById('movFecha').disabled = lectura; // la fecha del pago también es automática (1° del mes)
   el.innerHTML = montoHtml(montoStr, lectura ? -1 : montoCur); // sin cursor activo
   el.removeAttribute('title'); // sin leyenda nativa: el aviso es el tooltip amarillo al pasar por el número
   // Un Retiro de AHORROS libera saldo: se ve verde igual que en la lista de Movimientos.
@@ -2270,6 +2373,7 @@ function openModal(tipo) {
   currentTipo = tipo;
   editingMovId = null;
   selectedCategoriaId = null;
+  selectedGastoId = null;
   modalTitle.textContent = tipo === 'ingreso' ? 'Nuevo ingreso' : 'Nuevo gasto';
   document.getElementById('cancelMov').textContent = 'Cancelar';
   montoStr = '0';
@@ -2302,7 +2406,8 @@ function openEditMovModal(mov) {
   currentTipo = mov.categorias ? mov.categorias.tipo : 'egreso';
   editingMovId = mov.id;
   selectedCategoriaId = mov.categoria_id;
-  modalTitle.textContent = currentTipo === 'ingreso' ? 'Editar ingreso' : 'Editar gasto';
+  selectedGastoId = catGastoDe(mov) ? mov.categoria_gasto_id : null;
+  modalTitle.textContent = mov._agrupada ? 'ESTE ES EL SALDO TOTAL A PAGAR' : currentTipo === 'ingreso' ? 'Editar ingreso' : 'Editar gasto';
   document.getElementById('cancelMov').textContent = 'Cancelar'; // antes decía "Atrás" desde Categorías/Ahorros, pero hacía lo mismo que Cancelar
   montoStr = String(mov.monto).replace('.', ',');
   montoUsdStr = mov.monto_usd != null ? String(mov.monto_usd).replace('.', ',') : '0';
@@ -2512,7 +2617,7 @@ document.getElementById('saveNewCat').addEventListener('click', async () => {
 
 // ---------- Deshacer (hasta 5 pasos, solo movimientos; se pierde al recargar la app) ----------
 const undoStack = [];
-const MOV_COLS = ['id','user_id','fecha','categoria_id','monto','descripcion','created_at','es_retiro','es_retiro_extra','monto_usd','cuotas','tarjeta_id','cuota_inicio'];
+const MOV_COLS = ['id','user_id','fecha','categoria_id','monto','descripcion','created_at','es_retiro','es_retiro_extra','monto_usd','cuotas','tarjeta_id','cuota_inicio','categoria_gasto_id'];
 const filaCruda = (m) => Object.fromEntries(MOV_COLS.filter(c => m[c] !== undefined).map(c => [c, m[c]]));
 const redoStack = [];
 function actualizarUndoBtn() {
@@ -2593,7 +2698,11 @@ async function guardarMovimiento(categoria_id) {
     const anteriorDesc = /compras anteriores/i.test(descripcion || '');
     if (t && !anteriorDesc && !diaDeCierre(t)) { movError.textContent = `Cargá la fecha de cierre de ${t.nombre} en el apartado de tarjetas`; return; }
     if (t) {
+      if (!anteriorDesc && !selectedGastoId) { movError.textContent = 'Elegí en qué gastaste: tocá “+ Categoría”'; return; }
       datosCuotas = { cuotas: nCuotas, tarjeta_id: t.id };
+      // solo se manda si cambia algo
+      const gastoId = anteriorDesc ? null : selectedGastoId;
+      if (gastoId || (editingMovOrig && editingMovOrig.categoria_gasto_id)) datosCuotas.categoria_gasto_id = gastoId;
       // Mes de la 1ª cuota: se fija al guardar con el cierre que tiene HOY la tarjeta, así si después se
       // actualiza el cierre (tarjetas con cierre variable) las compras ya cargadas no se mueven de mes.
       // Al editar se conserva, salvo que cambie la fecha o la tarjeta.
@@ -2608,11 +2717,11 @@ async function guardarMovimiento(categoria_id) {
         datosCuotas.cuota_inicio = `${c1.y}-${String(c1.m + 1).padStart(2, '0')}-01`;
       }
     }
-    else if (editingMovHadCuotas && !esAnterior) datosCuotas = { cuotas: null, tarjeta_id: null, cuota_inicio: null };
+    else if (editingMovHadCuotas && !esAnterior) datosCuotas = { cuotas: null, tarjeta_id: null, cuota_inicio: null, ...(editingMovOrig && editingMovOrig.categoria_gasto_id ? { categoria_gasto_id: null } : {}) };
   } else if (esAnterior) {
     // "Compra anterior" pasada a otra categoría (ej. M_PAGO): conserva su marca de tarjeta para que Tarjetas la siga contando
     datosCuotas = { cuota_inicio: fecha.slice(0, 8) + '01' };
-  } else if (editingMovHadCuotas) datosCuotas = { cuotas: null, tarjeta_id: null, cuota_inicio: null };
+  } else if (editingMovHadCuotas) datosCuotas = { cuotas: null, tarjeta_id: null, cuota_inicio: null, ...(editingMovOrig && editingMovOrig.categoria_gasto_id ? { categoria_gasto_id: null } : {}) };
 
   if (editingMovId) {
     const update = { monto, categoria_id, fecha, descripcion: descripcion || null, es_retiro, monto_usd, ...datosCuotas };
@@ -2876,6 +2985,14 @@ deleteCatBtn.addEventListener('click', async () => {
   if (countError) { newCatError.textContent = countError.message; return; }
   if (count > 0) {
     newCatError.textContent = `No se puede eliminar: tiene ${count} movimiento(s) cargado(s). Reasignalos o eliminalos primero.`;
+    return;
+  }
+  // compras con tarjeta que la usan como categoría real (la base no lo controla: no hay FK)
+  const { count: countGasto, error: gastoError } = await sb.from('movimientos')
+    .select('id', { count: 'exact', head: true }).eq('categoria_gasto_id', editingCatId);
+  if (gastoError) { newCatError.textContent = gastoError.message; return; }
+  if (countGasto > 0) {
+    newCatError.textContent = `No se puede eliminar: la usan ${countGasto} compra(s) con tarjeta. Cambiales la categoría primero.`;
     return;
   }
   if (!(await confirmar('¿Eliminar esta categoría?'))) return;
@@ -4248,7 +4365,7 @@ async function loadResumen() {
     .from('movimientos')
     // monto_usd tiene que venir: estos movimientos se abren en el modal de edición al tocarlos, y sin
     // este campo el box U$D de un ahorro en dólares aparecía en 0 aunque el dato estuviera guardado.
-    .select('id, fecha, monto, monto_usd, descripcion, categoria_id, es_retiro, es_retiro_extra, cuotas, tarjeta_id, cuota_inicio, categorias(id, nombre, tipo, icono, color)')
+    .select('*, categorias(id, nombre, tipo, icono, color)')
     .gte('fecha', start).lte('fecha', end);
   if (error) { console.error(error); return; }
   // Compras en 2+ cuotas: la compra no cuenta en su mes (es crédito); cuenta cada cuota en el mes que cae.
@@ -4275,14 +4392,19 @@ async function loadResumen() {
     groups[cid].total += m.es_retiro ? -Number(m.monto) : Number(m.monto);
     groups[cid].movs.push(m);
   }
-  // Card amarilla "TARJETAS" = lo COMPRADO en cuotas en el período (la compra completa, en su fecha). No suma a
-  // Ingresos ni Gastos (el saldo real lo mueven las cuotas mensuales); sirve para ubicar la compra.
-  // La card común "TARJETAS" sigue siendo lo PAGADO.
-  const compras = data.filter(m => esOrigenCuotas(m) && !esOverrideCuotas(m) && m.categorias && !m.es_retiro_extra).filter(coincideFiltro);
+  // Compras con tarjeta del período (la compra completa, en su fecha): GASTO en su categoría real + INGRESO en
+  // COMPRAS TARJETA. Igual que en la tarjeta de Saldo, las que no tienen categoría real no se cuentan.
+  const compras = data.filter(m => esOrigenCuotas(m) && !m.es_retiro_extra && m.categorias && catGastoDe(m)).filter(coincideFiltro);
   if (compras.length) {
-    compras.forEach(m => { resumenMovsById[m.id] = m; });
-    const catCompras = categorias.find(c => esNombreCompras(c.nombre) && c.tipo === 'egreso');
-    groups['__credito'] = { key: '__credito', credito: true, cat: catCompras || compras[0].categorias, total: compras.reduce((s, m) => s + Number(m.monto), 0), movs: compras };
+    const suma = compras.reduce((s, m) => s + Number(m.monto), 0);
+    groups['__compras'] = { key: '__compras', compras: true, cat: { ...compras[0].categorias, tipo: 'ingreso' }, total: suma, movs: compras };
+    for (const m of compras) {
+      resumenMovsById[m.id] = m;
+      const cat = catGastoDe(m);
+      const g = groups[cat.id] = groups[cat.id] || { cat, total: 0, movs: [] };
+      g.total += Number(m.monto);
+      g.movs.push(m);
+    }
   }
   const all = Object.values(groups);
   const ingreso = all.filter(g => g.cat.tipo === 'ingreso').sort((a, b) => b.total - a.total);
@@ -4293,6 +4415,9 @@ async function loadResumen() {
   if (window.lucide) lucide.createIcons();
 }
 
+// Con UNA sola compra con tarjeta en la categoría, su nota va en el título ("MOTO // Rueda KTM"). Con varios
+// movimientos no se puede (¿la de cuál?): ahí cada renglón conserva su nota.
+const notaEnTitulo = (g) => !g.compras && g.movs.length === 1 && esOrigenCuotas(g.movs[0]) && !g.movs[0]._agrupada && !!partesCompra(g.movs[0]).nota;
 function renderResumenList(elId, groups, cls) {
   const el = document.getElementById(elId);
   if (!groups.length) {
@@ -4301,11 +4426,11 @@ function renderResumenList(elId, groups, cls) {
   }
   el.innerHTML = groups.map(g => `
     <div class="resumen-row">
-      <button type="button" class="resumen-row-main" data-cat="${g.key || g.cat.id}"${g.credito ? ' title="Lo comprado en cuotas (no suma a Gastos)"' : ''}>
-        <div class="badge icon-badge" style="background:${g.credito ? 'var(--yellow)' : colorOf(g.cat)}">${iconSvg(g.credito ? 'credit-card' : (g.cat.icono || 'tag'))}</div>
-        <div class="name">${esc(g.cat.nombre)}</div>
+      <button type="button" class="resumen-row-main" data-cat="${g.key || g.cat.id}"${g.compras ? ' title="Lo comprado con tarjeta: entra acá y sale en cada categoría"' : ''}>
+        <div class="badge icon-badge" style="background:${g.compras ? 'var(--yellow)' : colorOf(g.cat)}">${iconSvg(g.compras ? 'credit-card' : (g.cat.icono || 'tag'))}</div>
+        <div class="name">${esc(g.cat.nombre)}${notaEnTitulo(g) ? notaGastoHtml(g.movs[0]) : ''}</div>
         <div class="count">${g.movs.length}</div>
-        <div class="total ${g.credito ? 'cred' : cls}">${fmt(g.total)}</div>
+        <div class="total ${cls}">${fmt(g.total)}</div>
         <i data-lucide="chevron-down" class="chevron"></i>
       </button>
       <div class="resumen-detail hidden"></div>
@@ -4331,8 +4456,9 @@ function toggleResumenDetail(btn, groups, cls) {
   });
   detail.innerHTML = sorted.map(m => {
     const fecha = new Date(m.fecha + 'T00:00:00').toLocaleDateString('es-AR', { day: '2-digit', month: 'short' });
-    const desc = esc((m.descripcion || '-') + (m.es_retiro ? ' (Retiro)' : '') + (g.credito ? ` · ${m.cuotas} cuotas` : ''));
-    const montoCls = g.credito ? 'cred' : (m.es_retiro ? 'pos' : cls);
+    const desc = esc((notaEnTitulo(g) ? partesCompra(m).tarjeta : (m.descripcion || '-')) + (m.es_retiro ? ' (Retiro)' : '') + (m.cuotas > 1 ? ` · ${m.cuotas} cuotas` : '')
+      + (g.compras ? ` → ${catGastoDe(m).nombre}` : ''));
+    const montoCls = (m.es_retiro ? 'pos' : cls);
     const sign = m.es_retiro ? '+ ' : '';
     return `
       <button type="button" class="resumen-detail-item" data-id="${m.id}">
