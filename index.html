@@ -471,6 +471,12 @@
   .cat-gasto-btn .icon-badge { width: 24px; height: 24px; flex-shrink: 0; }
   .cat-gasto-btn .icon-badge svg { width: 14px; height: 14px; }
   .cat-gasto-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; }
+  .cat-gasto-btn .txt { display: flex; flex-direction: column; min-width: 0; text-align: left; line-height: 1.25; }
+  .cat-gasto-btn .txt small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 11px; font-weight: 400; }
+  /* paso "subcategoría" de una compra con tarjeta */
+  .sub-list { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 0 12px; }
+  .sub-list .desc-suggest-chip.selected { border-color: var(--accent); }
+  .sub-list .desc-suggest-chip.alt { background: transparent; border: 1px solid var(--border); color: var(--muted); }
   .nota-gasto { text-transform: none; font-weight: 600; } /* "MOTO // Rueda KTM" */
 
   .header-actions { display: flex; align-items: center; gap: 8px; }
@@ -851,6 +857,7 @@
       <div class="field" style="margin-bottom: 0;">
         <label id="catStepLabel">Categoría</label>
         <div class="cat-grid" id="catGrid"></div>
+        <div class="sub-list hidden" id="subList"></div>
         <div class="new-cat-form" id="newCatForm">
           <input type="text" id="newCatNombre" placeholder="Nombre de la categoría">
           <button class="btn-secondary" id="saveNewCat" style="width:100%; margin-top:10px;">Guardar categoría</button>
@@ -1327,6 +1334,8 @@ async function ensureCategoryColors() {
 
 function renderCategoriaOptions() {
   const grid = document.getElementById('catGrid');
+  grid.classList.remove('hidden');
+  document.getElementById('subList').classList.add('hidden');
   document.getElementById('catStepLabel').textContent = eligiendoGasto ? '¿En qué gastaste?' : 'Categoría';
   const elegida = eligiendoGasto ? selectedGastoId : selectedCategoriaId;
   const filtered = categorias.filter(c => c.tipo === currentTipo && (!eligiendoGasto || sirveComoGasto(c)));
@@ -1425,6 +1434,7 @@ const esNombreCompras = (n) => /^compras tarjetas?$/i.test((n || '').trim());
 // categoría real. El Saldo no cambia por la compra: lo baja "Pago <tarjeta>" cada mes. El ingreso es virtual (en la
 // base hay UN movimiento). Sin FK a propósito: ver agregar_categoria_gasto_a_movimientos.sql.
 let selectedGastoId = null;   // la elegida en el modal
+let selectedSub = '';         // subcategoría = una descripción frecuente de esa categoría (ej. MOTO → Extras)
 let eligiendoGasto = false;   // la grilla de categorías está abierta para elegir esta y no la principal
 const sirveComoGasto = (c) => c.tipo === 'egreso' && !esNombreCompras(c.nombre) && !/^(tarjetas|m_pago)$/i.test(c.nombre.trim());
 const catGastoDe = (m) => (m.categoria_gasto_id && categorias.find(c => c.id === m.categoria_gasto_id)) || null;
@@ -1433,6 +1443,20 @@ const partesCompra = (m) => {
   const [tarjeta, ...resto] = (m.descripcion || '').split('//');
   return { tarjeta: tarjeta.trim(), nota: resto.join('//').trim() };
 };
+// Subcategorías: las descripciones frecuentes de la categoría. Se guardan en la descripción, igual que en un gasto
+// común: "MASTER MP // Extras // Cubierta trasera". En el modal van aparte (en el botón de la categoría).
+const subsDe = (catId) => descripcionesFrecuentes.filter(d => d.categoria_id === catId).map(d => d.texto);
+function separarSub(m) {
+  const p = partesCompra(m), partes = p.nota.split('//').map(x => x.trim());
+  const sub = m.categoria_gasto_id && subsDe(m.categoria_gasto_id).find(x => x.toLowerCase() === partes[0].toLowerCase());
+  if (!sub) return { sub: '', descripcion: m.descripcion || '' };
+  return { sub, descripcion: [p.tarjeta, ...partes.slice(1)].filter(Boolean).join(' // ') };
+}
+function unirSub(descripcion, sub) {
+  if (!sub) return descripcion;
+  const p = partesCompra({ descripcion });
+  return [p.tarjeta, sub, p.nota].filter(Boolean).join(' // ');
+}
 // El ingreso virtual de una compra (mismo id: tocarlo abre la compra)
 const ingresoDeCompra = (m) => ({ ...m, _ingresoCompra: true, categorias: { ...m.categorias, tipo: 'ingreso' } });
 const notaGastoHtml = (m) => { const n = partesCompra(m).nota; return n ? ` <span class="nota-gasto">// ${esc(n)}</span>` : ''; };
@@ -1446,7 +1470,7 @@ function renderCatGastoBtn() {
   const cat = categorias.find(c => c.id === selectedGastoId);
   btn.classList.toggle('elegida', !!cat);
   btn.innerHTML = cat
-    ? `<div class="icon-badge sm" style="background:${colorOf(cat)}">${iconSvg(cat.icono || 'tag')}</div><span>${esc(cat.nombre)}</span>`
+    ? `<div class="icon-badge sm" style="background:${colorOf(cat)}">${iconSvg(cat.icono || 'tag')}</div><span class="txt"><span>${esc(cat.nombre)}</span>${selectedSub ? `<small>${esc(selectedSub)}</small>` : ''}</span>`
     : '<span>+ Categoría</span>';
   if (window.lucide) lucide.createIcons();
 }
@@ -1534,9 +1558,11 @@ function updateCatSelectDisplay() {
 
 function selectCategoriaAndAdvance(id) {
   if (eligiendoGasto) {
+    if (id !== selectedGastoId) selectedSub = '';
     selectedGastoId = id;
     movError.textContent = '';
     renderCatGastoBtn();
+    if (subsDe(id).length) { mostrarSubcategorias(); return; } // sigue en este paso: falta la subcategoría
   } else {
     selectedCategoriaId = id;
     renderDescSuggestions();
@@ -1548,11 +1574,35 @@ function selectCategoriaAndAdvance(id) {
 
 function abrirPasoCategoria(paraGasto) {
   eligiendoGasto = paraGasto;
-  renderCategoriaOptions();
+  // con la categoría ya elegida, el botón va directo a sus subcategorías
+  if (paraGasto && selectedGastoId && subsDe(selectedGastoId).length) mostrarSubcategorias();
+  else renderCategoriaOptions();
   document.getElementById('stepMonto').classList.add('hidden');
   document.getElementById('stepCategoria').classList.remove('hidden');
 }
 document.getElementById('openCatStep').addEventListener('click', () => abrirPasoCategoria(false));
+
+function mostrarSubcategorias() {
+  const cat = categorias.find(c => c.id === selectedGastoId);
+  document.getElementById('catStepLabel').textContent = `${cat.nombre.toUpperCase()} · elegí la subcategoría`;
+  document.getElementById('catGrid').classList.add('hidden');
+  newCatForm.classList.remove('show');
+  const list = document.getElementById('subList');
+  list.classList.remove('hidden');
+  list.innerHTML = subsDe(cat.id).map(t =>
+    `<button type="button" class="desc-suggest-chip${t === selectedSub ? ' selected' : ''}" data-sub="${esc(t)}">${esc(t)}</button>`).join('')
+    + '<button type="button" class="desc-suggest-chip alt" data-sub="">Sin subcategoría</button>'
+    + '<button type="button" class="desc-suggest-chip alt" data-cambiar="1">Cambiar categoría</button>';
+}
+document.getElementById('subList').addEventListener('click', (e) => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.cambiar) { renderCategoriaOptions(); return; }
+  selectedSub = b.dataset.sub;
+  renderCatGastoBtn();
+  document.getElementById('stepCategoria').classList.add('hidden');
+  document.getElementById('stepMonto').classList.remove('hidden');
+});
 
 document.getElementById('catGrid').addEventListener('click', (e) => {
   if (e.target.closest('#toggleNewCat')) {
@@ -2378,6 +2428,7 @@ function openModal(tipo) {
   editingMovId = null;
   selectedCategoriaId = null;
   selectedGastoId = null;
+  selectedSub = '';
   modalTitle.textContent = tipo === 'ingreso' ? 'Nuevo ingreso' : 'Nuevo gasto';
   document.getElementById('cancelMov').textContent = 'Cancelar';
   montoStr = '0';
@@ -2411,6 +2462,8 @@ function openEditMovModal(mov) {
   editingMovId = mov.id;
   selectedCategoriaId = mov.categoria_id;
   selectedGastoId = catGastoDe(mov) ? mov.categoria_gasto_id : null;
+  const conSub = separarSub(mov);
+  selectedSub = conSub.sub;
   modalTitle.textContent = mov._agrupada ? 'ESTE ES EL SALDO TOTAL A PAGAR' : currentTipo === 'ingreso' ? 'Editar ingreso' : 'Editar gasto';
   document.getElementById('cancelMov').textContent = 'Cancelar'; // antes decía "Atrás" desde Categorías/Ahorros, pero hacía lo mismo que Cancelar
   montoStr = String(mov.monto).replace('.', ',');
@@ -2424,7 +2477,7 @@ function openEditMovModal(mov) {
   activeAmountTarget = 'main';
   document.getElementById('movMontoUsd').classList.add('hidden'); // fuerza a updateMontoUsdVisibility a re-evaluar
   renderAmountDisplay();
-  document.getElementById('movDescripcion').value = mov.descripcion || '';
+  document.getElementById('movDescripcion').value = conSub.descripcion;
   document.getElementById('saveAsFreqDesc').checked = false;
   keypadField.classList.remove('hidden'); // por si el modal anterior se cerró escribiendo la descripción
   movFechaInput.value = mov.fecha;
@@ -2677,7 +2730,7 @@ async function guardarMovimiento(categoria_id) {
   const fecha = document.getElementById('movFecha').value;
   // Si el separador quedó colgando sin anotación (tocaste el chip, diste espacio y no
   // escribiste nada más), se limpia para no guardar "FCI Pesos //".
-  const descripcion = document.getElementById('movDescripcion').value
+  let descripcion = document.getElementById('movDescripcion').value
     .trim().replace(/\s*\/\/\s*$/, '').trim();
   const es_retiro = document.getElementById('esRetiroAhorro').checked;
   // Un aporte (checkbox destildado) nunca puede quedar marcado como retiro extra —
@@ -2706,6 +2759,7 @@ async function guardarMovimiento(categoria_id) {
       datosCuotas = { cuotas: nCuotas, tarjeta_id: t.id };
       // solo se manda si cambia algo
       const gastoId = anteriorDesc ? null : selectedGastoId;
+      if (gastoId) descripcion = unirSub(descripcion, selectedSub);
       if (gastoId || (editingMovOrig && editingMovOrig.categoria_gasto_id)) datosCuotas.categoria_gasto_id = gastoId;
       // Mes de la 1ª cuota: se fija al guardar con el cierre que tiene HOY la tarjeta, así si después se
       // actualiza el cierre (tarjetas con cierre variable) las compras ya cargadas no se mueven de mes.
@@ -3048,6 +3102,21 @@ async function renombrarDescripcion(id, nuevoTexto) {
     const match = frecuentesCat.find(x => desc.startsWith(x.texto.toLowerCase()));
     return match && match.id === id;
   });
+  movs.forEach(m => { m.nueva = nuevo + m.descripcion.slice(viejo.length); });
+  // Compras con tarjeta que la usan como subcategoría ("MASTER MP // Extras // ...")
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.from('movimientos').select('id, descripcion')
+      .eq('categoria_gasto_id', d.categoria_id).range(from, from + 999);
+    if (error) { descManageError.textContent = error.message; return false; }
+    for (const m of data || []) {
+      const partes = (m.descripcion || '').split('//').map(x => x.trim());
+      if (partes.length > 1 && partes[1].toLowerCase() === viejo.toLowerCase()) {
+        partes[1] = nuevo;
+        movs.push({ ...m, nueva: partes.join(' // ') });
+      }
+    }
+    if (!data || data.length < 1000) break;
+  }
 
   const aviso = movs.length
     ? `¿Cambiar "${viejo}" por "${nuevo}"? También se renombran ${movs.length} movimiento${movs.length === 1 ? '' : 's'} que la usan.`
@@ -3062,7 +3131,7 @@ async function renombrarDescripcion(id, nuevoTexto) {
   for (let i = 0; i < movs.length; i += 20) {
     const tanda = movs.slice(i, i + 20);
     const res = await Promise.all(tanda.map(m => sb.from('movimientos')
-      .update({ descripcion: nuevo + m.descripcion.slice(viejo.length) }).eq('id', m.id)));
+      .update({ descripcion: m.nueva }).eq('id', m.id)));
     fallas += res.filter(r => r.error).length;
   }
   if (fallas) descManageError.textContent = `No se pudieron renombrar ${fallas} movimiento${fallas === 1 ? '' : 's'}. Revisá la conexión y volvé a intentarlo.`;
