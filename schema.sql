@@ -182,3 +182,9 @@ alter table movimientos add column if not exists tarjeta_id uuid
   references tarjetas(id) on delete set null;
 -- Mes de la 1ª cuota (siempre día 1). Se fija al guardar con el cierre de ese momento.
 alter table movimientos add column if not exists cuota_inicio date;
+
+-- 28/12/2026 — ping: solo devuelve la hora, no lee datos. Lo llama GitHub cada 2 días
+-- (.github/workflows/ping-supabase.yml) para que el proyecto gratuito no se pause a los 7 días sin uso.
+create or replace function public.ping() returns timestamptz
+language sql stable as $$ select now() $$;
+grant execute on function public.ping() to anon;
