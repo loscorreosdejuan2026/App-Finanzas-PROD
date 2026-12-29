@@ -5,6 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <title>Mi Administración</title>
 <link rel="manifest" href="manifest.json">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
 <meta name="theme-color" content="#16181c">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -471,7 +473,7 @@
   .cat-gasto-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-transform: uppercase; }
   .nota-gasto { text-transform: none; font-weight: 600; } /* "MOTO // Rueda KTM" */
 
-  .header-actions { display: flex; align-items: center; gap: 14px; }
+  .header-actions { display: flex; align-items: center; gap: 8px; }
   /* Exportar: solo tiene sentido en desktop (pegar en Excel) — el celu nunca cumple este ancho */
   .export-wrap, .import-btn { display: none; }
   .export-wrap { position: relative; }
@@ -654,8 +656,9 @@
               <button type="button" class="export-menu-item" data-tipo="descfrecuentes">Descripciones</button>
             </div>
           </div>
-          <button class="logout" id="openCatManage">Categorías</button>
-          <button class="logout" id="logoutBtn">Salir</button>
+          <button type="button" class="icon-btn" id="logoutBtn" title="Salir" aria-label="Salir"><i data-lucide="log-out"></i></button>
+          <button type="button" class="icon-btn" id="openCatManage" title="Categorías y descripciones" aria-label="Categorías y descripciones"><i data-lucide="pie-chart"></i></button>
+          <button type="button" class="icon-btn" id="reloadBtn" title="Recargar la página" aria-label="Recargar la página"><i data-lucide="refresh-cw"></i></button>
         </div>
       </header>
 
@@ -1261,6 +1264,7 @@ document.getElementById('loginBtn').addEventListener('click', async () => {
   if (error) loginError.textContent = error.message;
 });
 
+document.getElementById('reloadBtn').addEventListener('click', () => location.reload());
 document.getElementById('logoutBtn').addEventListener('click', async () => {
   if (!(await confirmar('¿Salir de la cuenta?'))) return;
   await sb.auth.signOut();
